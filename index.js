@@ -529,4 +529,172 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const connection = joinVoiceChannel({
         channelId: voiceChannel.id,
         guildId: interaction.guild.id,
-        adapterCreator: interaction.
+        adapterCreator: interaction.guild.voiceAdapterCreator,
+      });
+
+      player.play(resource);
+      connection.subscribe(player);
+      guildPlayers.set(interaction.guild.id, { connection, player });
+
+      player.on(AudioPlayerStatus.Idle, () => {
+        connection.destroy();
+        guildPlayers.delete(interaction.guild.id);
+      });
+
+      return interaction.editReply(`🎵 Đang phát nhạc: **${songTitle}**\n${targetUrl}`);
+    }
+
+    if (commandName === 'stop') {
+      const session = guildPlayers.get(interaction.guild.id);
+      if (!session) return interaction.reply({ content: 'Không có nhạc nào đang phát.', ephemeral: true });
+      session.player.stop();
+      session.connection.destroy();
+      guildPlayers.delete(interaction.guild.id);
+      return interaction.reply('⏹️ Đã dừng nhạc và rời kênh thoại.');
+    }
+
+    // 7. /game
+    if (commandName === 'game') {
+      const type = interaction.options.getString('type');
+      if (type === 'dice') {
+        const roll = Math.floor(Math.random() * 6) + 1;
+        return interaction.reply(`🎲 Bạn tung được **${roll} nút**!`);
+      }
+      if (type === 'coin') {
+        const res = Math.random() < 0.5 ? 'Sấp' : 'Ngửa';
+        return interaction.reply(`🪙 Kết quả tung đồng xu: **${res}**!`);
+      }
+      const choices = { keo: '✌️ Kéo', bua: '✊ Búa', bao: '🖐️ Bao' };
+      const keys = Object.keys(choices);
+      const botPick = keys[Math.floor(Math.random() * keys.length)];
+      let result = 'Hòa!';
+      if (
+        (type === 'keo' && botPick === 'bao') ||
+        (type === 'bua' && botPick === 'keo') ||
+        (type === 'bao' && botPick === 'bua')
+      ) result = 'Bạn THẮNG 🎉';
+      else if (type !== botPick) result = 'Bot THẮNG 😎';
+      return interaction.reply(`Bạn chọn ${choices[type]} | Bot chọn ${choices[botPick]} → **${result}**`);
+    }
+
+    // 8. /event
+    if (commandName === 'event') {
+      const title = interaction.options.getString('title');
+      const time = interaction.options.getString('time');
+      const desc = interaction.options.getString('desc');
+      const embed = new EmbedBuilder()
+        .setTitle(`📅 SỰ KIỆN: ${title}`)
+        .setDescription(desc)
+        .addFields({ name: '⏰ Thời gian', value: time })
+        .setColor('#FEE75C')
+        .setFooter({ text: 'Số người tham gia: 0' });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`join_event_${Date.now()}`)
+          .setLabel('✅ Tham gia / Hủy')
+          .setStyle(ButtonStyle.Success)
+      );
+      return interaction.reply({ embeds: [embed], components: [row] });
+    }
+
+    // 9. /welcome (Gửi thử tin chào mừng)
+    if (commandName === 'welcome') {
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+      const welcomeEmbed = new EmbedBuilder()
+        .setColor('#00b0f4')
+        .setTitle(`👋 Chào mừng ${interaction.user.username} đã đến với Server!`)
+        .setDescription(
+          `Chào mừng ${interaction.user} gia nhập cộng đồng **Football Editing**!\n` +
+          `• Đọc nội quy tại kênh **📕┃rules**\n` +
+          `• Xem nhá hàng comp & preset mới tại **TEASER**\n` +
+          `• Muốn mở khóa toàn bộ kho Comp, SCP, AM/AE Preset? Ghé ngay **👑┃buy-premium**!`
+        )
+        .setThumbnail(interaction.user.displayAvatarURL({ dynamic: true }))
+        .setFooter({ text: `Thành viên thứ #${interaction.guild.memberCount}` })
+        .setTimestamp();
+
+      await targetChannel.send({ embeds: [welcomeEmbed] });
+      return interaction.reply({ content: `✅ Đã gửi thử tin nhắn chào mừng vào ${targetChannel}.`, ephemeral: true });
+    }
+
+    // 10. /goodbye (Gửi thử tin tạm biệt)
+    if (commandName === 'goodbye') {
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+      const goodbyeEmbed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle(`👋 Tạm biệt ${interaction.user.username}!`)
+        .setDescription(
+          `**${interaction.user.tag}** đã rời khỏi server.\n` +
+          `Cảm ơn bạn đã đồng hành cùng cộng đồng **Football Editing**! Hẹn gặp lại.`
+        )
+        .setThumbnail(interaction.user.displayAvatarURL({ dynamic: true }))
+        .setFooter({ text: `Thành viên còn lại: ${interaction.guild.memberCount}` })
+        .setTimestamp();
+
+      await targetChannel.send({ embeds: [goodbyeEmbed] });
+      return interaction.reply({ content: `✅ Đã gửi thử tin nhắn tạm biệt vào ${targetChannel}.`, ephemeral: true });
+    }
+
+    // 11. /message (Nhại lại tin nhắn của Admin)
+    if (commandName === 'message') {
+      if (
+        !interaction.member.roles.cache.has(process.env.ADMIN_ROLE_ID) &&
+        !interaction.member.permissions.has(PermissionFlagsBits.Administrator)
+      ) {
+        return interaction.reply({ content: 'Chỉ Admin mới được dùng lệnh này!', ephemeral: true });
+      }
+      const content = interaction.options.getString('content');
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+      await targetChannel.send({ content });
+      return interaction.reply({ content: `✅ Đã gửi tin nhắn vào ${targetChannel}.`, ephemeral: true });
+    }
+
+    // 12. /duyet (Admin duyệt thẳng VIP & cấp Google Drive)
+    if (commandName === 'duyet') {
+      if (
+        !interaction.member.roles.cache.has(process.env.ADMIN_ROLE_ID) &&
+        !interaction.member.permissions.has(PermissionFlagsBits.Administrator)
+      ) {
+        return interaction.reply({ content: 'Chỉ Admin mới có quyền duyệt!', ephemeral: true });
+      }
+
+      const targetMember = interaction.options.getMember('user');
+      const email = interaction.options.getString('email').trim();
+      if (!email.includes('@')) {
+        return interaction.reply({ content: 'Email không hợp lệ, vui lòng kiểm tra lại.', ephemeral: true });
+      }
+
+      await interaction.deferReply();
+
+      try {
+        await drive.permissions.create({
+          fileId: process.env.GOOGLE_DRIVE_FOLDER_ID,
+          requestBody: {
+            type: 'user',
+            role: 'reader',
+            emailAddress: email,
+          },
+          sendNotificationEmail: true,
+        });
+
+        await targetMember.roles.add(process.env.VIP_ROLE_ID);
+
+        return interaction.editReply(
+          `✅ Đã cấp role **Premium VIP** cho ${targetMember} và chia sẻ quyền Google Drive tới email \`${email}\`!`
+        );
+      } catch (err) {
+        console.error(err);
+        return interaction.editReply(`❌ Có lỗi khi duyệt: \`${err.message}\``);
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    const msg = `❌ Lỗi: ${err.message}`;
+    if (interaction.replied || interaction.deferred) {
+      return interaction.followUp({ content: msg, ephemeral: true });
+    }
+    return interaction.reply({ content: msg, ephemeral: true });
+  }
+});
+
+client.login(process.env.DISCORD_TOKEN);
