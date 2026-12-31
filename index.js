@@ -1,0 +1,239 @@
+require('dotenv').config();
+const {
+  Client,
+  GatewayIntentBits,
+  Events,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ChannelType,
+  PermissionFlagsBits,
+} = require('discord.js');
+const { GoogleGenAI } = require('@google/genai');
+const { google } = require('googleapis');
+
+// --- KHỞI TẠO AI GEMINI ---
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const SYSTEM_PROMPT = `Bạn là trợ lý AI của server Discord chuyên về Football Editing (comp, folder, SCP, preset Alight Motion & After Effects). 
+Trả lời ngắn gọn, thân thiện bằng tiếng Việt. Nếu khách hỏi mua gói Premium VIP, hướng dẫn họ vào kênh buy-premium hoặc mở ticket ở kênh open-ticket.`;
+
+// --- KHỞI TẠO GOOGLE DRIVE API ---
+const auth = new google.auth.JWT(
+  process.env.GOOGLE_CLIENT_EMAIL,
+  null,
+  process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+  ['https://www.googleapis.com/auth/drive']
+);
+const drive = google.drive({ version: 'v3', auth });
+
+// --- KHỞI TẠO DISCORD CLIENT ---
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers,
+  ],
+});
+
+client.once(Events.ClientReady, (c) => {
+  console.log(`✅ Bot đã online với tên: ${c.user.tag}`);
+});
+
+// ==========================================
+// 1. CHÀO MỪNG THÀNH VIÊN MỚI (WELCOME)
+// ==========================================
+client.on(Events.GuildMemberAdd, async (member) => {
+  const channel = member.guild.channels.cache.get(process.env.WELCOME_CHANNEL_ID);
+  if (!channel) return;
+
+  const welcomeEmbed = new EmbedBuilder()
+    .setColor('#00b0f4')
+    .setTitle(`👋 Chào mừng ${member.user.username} đã đến với Server!`)
+    .setDescription(
+      `Chào mừng ${member} gia nhập cộng đồng **Football Editing**!\n` +
+      `• Đọc nội quy tại kênh **📕┃rules**\n` +
+      `• Xem nhá hàng comp & preset mới tại **TEASER**\n` +
+      `• Muốn mở khóa toàn bộ kho Comp, SCP, AM/AE Preset? Ghé ngay **👑┃buy-premium**!`
+    )
+    .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
+    .setFooter({ text: `Thành viên thứ #${member.guild.memberCount}` })
+    .setTimestamp();
+
+  await channel.send({ embeds: [welcomeEmbed] });
+});
+
+// ==========================================
+// 2. XỬ LÝ TIN NHẮN (LỆNH TICKET, ĐĂNG KÝ EMAIL & CHAT AI)
+// ==========================================
+client.on(Events.MessageCreate, async (message) => {
+  if (message.author.bot) return;
+
+  // --- A. Admin gõ !setup-ticket ở kênh open-ticket ---
+  if (
+    message.content === '!setup-ticket' &&
+    message.member.permissions.has(PermissionFlagsBits.Administrator)
+  ) {
+    const embed = new EmbedBuilder()
+      .setColor('#f1c40f')
+      .setTitle('🎫 HỖ TRỢ & MUA PREMIUM VIP')
+      .setDescription(
+        'Nhấn nút bên dưới để mở phòng chat riêng với Admin khi bạn cần:\n' +
+        '• Mua gói **Premium VIP** / gửi bill thanh toán\n' +
+        '• Đăng ký Email nhận quyền Google Drive\n' +
+        '• Báo lỗi link tải hoặc báo cáo leak tài nguyên'
+      );
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('open_ticket_btn')
+        .setLabel('Mở Ticket')
+        .setEmoji('📩')
+        .setStyle(ButtonStyle.Primary)
+    );
+
+    await message.channel.send({ embeds: [embed], components: [row] });
+    return message.delete().catch(() => {});
+  }
+
+  // --- B. Khách gõ !dangky email@gmail.com ---
+  if (message.content.startsWith('!dangky ')) {
+    const email = message.content.split(' ')[1]?.trim();
+    if (!email || !email.includes('@')) {
+      return message.reply('Vui lòng nhập đúng định dạng: `!dangky emailcuaban@gmail.com`');
+    }
+
+    const approveEmbed = new EmbedBuilder()
+      .setColor('#2ecc71')
+      .setTitle('📩 Yêu cầu duyệt quyền Google Drive & VIP')
+      .addFields(
+        { name: 'Khách hàng', value: `${message.author} (${message.author.id})`, inline: true },
+        { name: 'Email Google', value: `\`${email}\``, inline: true }
+      );
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`approve_vip:${message.author.id}:${email}`)
+        .setLabel('Duyệt VIP & Cấp Drive')
+        .setEmoji('✅')
+        .setStyle(ButtonStyle.Success)
+    );
+
+    return message.reply({ embeds: [approveEmbed], components: [row] });
+  }
+
+  // --- C. Bot AI Gemini trả lời khi được tag (@TênBot) ---
+  if (message.mentions.has(client.user)) {
+    const userQuestion = message.content.replace(`<@${client.user.id}>`, '').trim();
+    if (!userQuestion) {
+      return message.reply('Chào bạn! Bạn cần hỗ trợ gì về comp, preset hay mua Premium VIP?');
+    }
+
+    try {
+      await message.channel.sendTyping();
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `${SYSTEM_PROMPT}\n\nKhách hỏi: ${userQuestion}`,
+      });
+
+      await message.reply(response.text);
+    } catch (error) {
+      console.error(error);
+      await message.reply('Mình đang gặp chút sự cố kết nối, bạn thử lại hoặc mở ticket nhé!');
+    }
+  }
+});
+
+// ==========================================
+// 3. XỬ LÝ NÚT BẤM (MỞ TICKET / ĐÓNG TICKET / DUYỆT VIP + DRIVE)
+// ==========================================
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.isButton()) return;
+
+  // --- Mở Ticket ---
+  if (interaction.customId === 'open_ticket_btn') {
+    const ticketChannel = await interaction.guild.channels.create({
+      name: `ticket-${interaction.user.username}`,
+      type: ChannelType.GuildText,
+      parent: process.env.TICKET_CATEGORY_ID,
+      permissionOverwrites: [
+        {
+          id: interaction.guild.id,
+          deny: [PermissionFlagsBits.ViewChannel],
+        },
+        {
+          id: interaction.user.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+        },
+        {
+          id: process.env.ADMIN_ROLE_ID,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+        },
+      ],
+    });
+
+    const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('close_ticket_btn')
+        .setLabel('Đóng Ticket')
+        .setEmoji('🔒')
+        .setStyle(ButtonStyle.Danger)
+    );
+
+    await ticketChannel.send({
+      content: `Chào ${interaction.user}, vui lòng gửi bill thanh toán và gõ \`!dangky <email>\` để Admin duyệt **Premium VIP** nhé!`,
+      components: [closeRow],
+    });
+
+    return interaction.reply({
+      content: `Đã mở ticket của bạn tại: ${ticketChannel}`,
+      ephemeral: true,
+    });
+  }
+
+  // --- Đóng Ticket ---
+  if (interaction.customId === 'close_ticket_btn') {
+    await interaction.reply('Ticket sẽ được đóng và xóa sau 5 giây...');
+    setTimeout(() => interaction.channel.delete().catch(() => {}), 5000);
+    return;
+  }
+
+  // --- Duyệt VIP & Cấp quyền Google Drive ---
+  if (interaction.customId.startsWith('approve_vip:')) {
+    if (
+      !interaction.member.roles.cache.has(process.env.ADMIN_ROLE_ID) &&
+      !interaction.member.permissions.has(PermissionFlagsBits.Administrator)
+    ) {
+      return interaction.reply({ content: 'Chỉ Admin mới có quyền duyệt!', ephemeral: true });
+    }
+
+    const [, userId, email] = interaction.customId.split(':');
+    await interaction.deferReply();
+
+    try {
+      await drive.permissions.create({
+        fileId: process.env.GOOGLE_DRIVE_FOLDER_ID,
+        requestBody: {
+          type: 'user',
+          role: 'reader',
+          emailAddress: email,
+        },
+        sendNotificationEmail: true,
+      });
+
+      const targetMember = await interaction.guild.members.fetch(userId);
+      await targetMember.roles.add(process.env.VIP_ROLE_ID);
+
+      await interaction.message.edit({ components: [] });
+      await interaction.editReply(
+        `✅ Đã cấp role **Premium VIP** cho ${targetMember} và chia sẻ quyền Google Drive tới email \`${email}\`!`
+      );
+    } catch (err) {
+      console.error(err);
+      await interaction.editReply(`❌ Có lỗi khi duyệt: \`${err.message}\``);
+    }
+  }
+});
+
+client.login(process.env.DISCORD_TOKEN);
