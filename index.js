@@ -9,6 +9,7 @@ const {
   ButtonStyle,
   ChannelType,
   PermissionFlagsBits,
+  SlashCommandBuilder,
   REST,
   Routes,
 } = require('discord.js');
@@ -21,18 +22,140 @@ const {
 const play = require('play-dl');
 const { GoogleGenAI } = require('@google/genai');
 const { google } = require('googleapis');
-const { commands } = require('./deploy-commands');
+
+// ==========================================
+// 0. KHAI BÁO TOÀN BỘ SLASH COMMANDS (/)
+// ==========================================
+const commands = [
+  // 1. ROLE
+  new SlashCommandBuilder()
+    .setName('role')
+    .setDescription('Cấp hoặc gỡ role cho thành viên')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
+    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
+    .addRoleOption(opt => opt.setName('role').setDescription('Role cần gán/gỡ').setRequired(true))
+    .addStringOption(opt =>
+      opt.setName('action')
+        .setDescription('Hành động')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Cấp role (add)', value: 'add' },
+          { name: 'Gỡ role (remove)', value: 'remove' }
+        )
+    ),
+
+  // 2. TICKET SETUP
+  new SlashCommandBuilder()
+    .setName('ticket-setup')
+    .setDescription('Gửi bảng nút bấm mở Ticket hỗ trợ')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh đặt bảng Ticket').setRequired(true)),
+
+  // 3. BAN
+  new SlashCommandBuilder()
+    .setName('ban')
+    .setDescription('Cấm vĩnh viễn thành viên khỏi server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
+    .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
+
+  // 4. KICK
+  new SlashCommandBuilder()
+    .setName('kick')
+    .setDescription('Đuổi thành viên khỏi server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
+    .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
+
+  // 5. MUTE (Timeout)
+  new SlashCommandBuilder()
+    .setName('mute')
+    .setDescription('Cấm chat thành viên (Timeout)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
+    .addIntegerOption(opt => opt.setName('minutes').setDescription('Số phút mute').setRequired(true))
+    .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
+
+  // 6. PLAY & STOP
+  new SlashCommandBuilder()
+    .setName('play')
+    .setDescription('Phát nhạc từ link YouTube hoặc tên bài hát')
+    .addStringOption(opt => opt.setName('url').setDescription('Link YouTube hoặc tên bài hát').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('stop')
+    .setDescription('Dừng phát nhạc và thoát kênh thoại'),
+
+  // 7. GAME
+  new SlashCommandBuilder()
+    .setName('game')
+    .setDescription('Chơi minigame giải trí')
+    .addStringOption(opt =>
+      opt.setName('type')
+        .setDescription('Chọn trò chơi')
+        .setRequired(true)
+        .addChoices(
+          { name: 'Tung xúc xắc (1-6)', value: 'dice' },
+          { name: 'Tung đồng xu (Sấp/Ngửa)', value: 'coin' },
+          { name: 'Oẳn tù tì (Kéo)', value: 'keo' },
+          { name: 'Oẳn tù tì (Búa)', value: 'bua' },
+          { name: 'Oẳn tù tì (Bao)', value: 'bao' }
+        )
+    ),
+
+  // 8. EVENT
+  new SlashCommandBuilder()
+    .setName('event')
+    .setDescription('Tạo thông báo sự kiện có nút đăng ký tham gia')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageEvents)
+    .addStringOption(opt => opt.setName('title').setDescription('Tên sự kiện').setRequired(true))
+    .addStringOption(opt => opt.setName('time').setDescription('Thời gian diễn ra').setRequired(true))
+    .addStringOption(opt => opt.setName('desc').setDescription('Mô tả chi tiết').setRequired(true)),
+
+  // 9. WELCOME
+  new SlashCommandBuilder()
+    .setName('welcome')
+    .setDescription('Gửi thử tin nhắn chào mừng thành viên mới')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
+
+  // 10. GOODBYE
+  new SlashCommandBuilder()
+    .setName('goodbye')
+    .setDescription('Gửi thử tin nhắn tạm biệt thành viên rời server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
+
+  // 11. MESSAGE (Admin dùng bot nhại lại tin nhắn)
+  new SlashCommandBuilder()
+    .setName('message')
+    .setDescription('Dùng bot gửi lại tin nhắn của Admin')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption(opt => opt.setName('content').setDescription('Nội dung tin nhắn bot sẽ gửi').setRequired(true))
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh muốn gửi (để trống nếu gửi tại đây)')),
+
+  // 12. DUYET (Admin duyệt thẳng VIP & cấp quyền Google Drive)
+  new SlashCommandBuilder()
+    .setName('duyet')
+    .setDescription('Duyệt Premium VIP và cấp quyền Google Drive cho khách')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addUserOption(opt => opt.setName('user').setDescription('Khách hàng cần duyệt').setRequired(true))
+    .addStringOption(opt => opt.setName('email').setDescription('Email Google Drive của khách').setRequired(true)),
+].map(cmd => cmd.toJSON());
 
 // --- KHỞI TẠO AI GEMINI ---
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const SYSTEM_PROMPT = `Bạn là trợ lý AI của server Discord chuyên về Football Editing (comp, folder, SCP, preset Alight Motion & After Effects). 
 Trả lời ngắn gọn, thân thiện bằng tiếng Việt. Nếu khách hỏi mua gói Premium VIP, hướng dẫn họ vào kênh buy-premium hoặc mở ticket ở kênh open-ticket.`;
 
-// --- KHỞI TẠO GOOGLE DRIVE API ---
+// --- KHỞI TẠO GOOGLE DRIVE API (đã xử lý sạch dấu " và \n) ---
+const privateKey = process.env.GOOGLE_PRIVATE_KEY
+  ?.replace(/^"|"$/g, '')
+  .replace(/\\n/g, '\n');
+
 const auth = new google.auth.JWT(
   process.env.GOOGLE_CLIENT_EMAIL,
   null,
-  process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+  privateKey,
   ['https://www.googleapis.com/auth/drive']
 );
 const drive = google.drive({ version: 'v3', auth });
@@ -64,7 +187,7 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 // ==========================================
-// 1. CHÀO MỪNG THÀNH VIÊN MỚI (WELCOME)
+// 1A. CHÀO MỪNG THÀNH VIÊN MỚI (WELCOME)
 // ==========================================
 client.on(Events.GuildMemberAdd, async (member) => {
   const channel = member.guild.channels.cache.get(process.env.WELCOME_CHANNEL_ID);
@@ -87,12 +210,34 @@ client.on(Events.GuildMemberAdd, async (member) => {
 });
 
 // ==========================================
-// 2. XỬ LÝ TIN NHẮN (LỆNH TICKET, ĐĂNG KÝ EMAIL & CHAT AI)
+// 1B. TẠM BIỆT THÀNH VIÊN RỜI SERVER (GOODBYE)
+// ==========================================
+client.on(Events.GuildMemberRemove, async (member) => {
+  const channelId = process.env.GOODBYE_CHANNEL_ID || process.env.WELCOME_CHANNEL_ID;
+  const channel = member.guild.channels.cache.get(channelId);
+  if (!channel) return;
+
+  const goodbyeEmbed = new EmbedBuilder()
+    .setColor('#e74c3c')
+    .setTitle(`👋 Tạm biệt ${member.user.username}!`)
+    .setDescription(
+      `**${member.user.tag}** đã rời khỏi server.\n` +
+      `Cảm ơn bạn đã đồng hành cùng cộng đồng **Football Editing**! Hẹn gặp lại.`
+    )
+    .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
+    .setFooter({ text: `Thành viên còn lại: ${member.guild.memberCount}` })
+    .setTimestamp();
+
+  await channel.send({ embeds: [goodbyeEmbed] });
+});
+
+// ==========================================
+// 2. XỬ LÝ TIN NHẮN (TICKET, ĐĂNG KÝ EMAIL & CHAT AI)
 // ==========================================
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
 
-  // --- A. Admin gõ !setup-ticket ở kênh open-ticket ---
+  // --- A. Admin gõ !setup-ticket ---
   if (
     message.content === '!setup-ticket' &&
     message.member.permissions.has(PermissionFlagsBits.Administrator)
@@ -353,90 +498,35 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (commandName === 'play') {
       const voiceChannel = interaction.member.voice.channel;
       if (!voiceChannel) return interaction.reply({ content: '⚠️ Bạn cần vào kênh thoại trước!', ephemeral: true });
-      const url = interaction.options.getString('url');
+      let query = interaction.options.getString('url').trim();
       await interaction.deferReply();
 
-      const stream = await play.stream(url);
+      // Làm sạch link youtu.be và bỏ ?si=...
+      if (query.includes('youtu.be/')) {
+        const videoId = query.split('youtu.be/')[1].split(/[?&]/)[0];
+        query = `https://www.youtube.com/watch?v=${videoId}`;
+      } else if (query.includes('youtube.com/watch')) {
+        const urlObj = new URL(query);
+        const videoId = urlObj.searchParams.get('v');
+        if (videoId) query = `https://www.youtube.com/watch?v=${videoId}`;
+      }
+
+      let targetUrl = query;
+      let songTitle = query;
+
+      if (!query.startsWith('http://') && !query.startsWith('https://')) {
+        const searchResults = await play.search(query, { limit: 1 });
+        if (!searchResults.length) {
+          return interaction.editReply('❌ Không tìm thấy bài hát phù hợp trên YouTube.');
+        }
+        targetUrl = searchResults[0].url;
+        songTitle = searchResults[0].title;
+      }
+
+      const stream = await play.stream(targetUrl);
       const resource = createAudioResource(stream.stream, { inputType: stream.type });
       const player = createAudioPlayer();
       const connection = joinVoiceChannel({
         channelId: voiceChannel.id,
         guildId: interaction.guild.id,
-        adapterCreator: interaction.guild.voiceAdapterCreator,
-      });
-
-      player.play(resource);
-      connection.subscribe(player);
-      guildPlayers.set(interaction.guild.id, { connection, player });
-
-      player.on(AudioPlayerStatus.Idle, () => {
-        connection.destroy();
-        guildPlayers.delete(interaction.guild.id);
-      });
-
-      return interaction.editReply(`🎵 Đang phát nhạc: ${url}`);
-    }
-
-    if (commandName === 'stop') {
-      const session = guildPlayers.get(interaction.guild.id);
-      if (!session) return interaction.reply({ content: 'Không có nhạc nào đang phát.', ephemeral: true });
-      session.player.stop();
-      session.connection.destroy();
-      guildPlayers.delete(interaction.guild.id);
-      return interaction.reply('⏹️ Đã dừng nhạc và rời kênh thoại.');
-    }
-
-    // 7. /game
-    if (commandName === 'game') {
-      const type = interaction.options.getString('type');
-      if (type === 'dice') {
-        const roll = Math.floor(Math.random() * 6) + 1;
-        return interaction.reply(`🎲 Bạn tung được **${roll} nút**!`);
-      }
-      if (type === 'coin') {
-        const res = Math.random() < 0.5 ? 'Sấp' : 'Ngửa';
-        return interaction.reply(`🪙 Kết quả tung đồng xu: **${res}**!`);
-      }
-      const choices = { keo: '✌️ Kéo', bua: '✊ Búa', bao: '🖐️ Bao' };
-      const keys = Object.keys(choices);
-      const botPick = keys[Math.floor(Math.random() * keys.length)];
-      let result = 'Hòa!';
-      if (
-        (type === 'keo' && botPick === 'bao') ||
-        (type === 'bua' && botPick === 'keo') ||
-        (type === 'bao' && botPick === 'bua')
-      ) result = 'Bạn THẮNG 🎉';
-      else if (type !== botPick) result = 'Bot THẮNG 😎';
-      return interaction.reply(`Bạn chọn ${choices[type]} | Bot chọn ${choices[botPick]} → **${result}**`);
-    }
-
-    // 8. /event
-    if (commandName === 'event') {
-      const title = interaction.options.getString('title');
-      const time = interaction.options.getString('time');
-      const desc = interaction.options.getString('desc');
-      const embed = new EmbedBuilder()
-        .setTitle(`📅 SỰ KIỆN: ${title}`)
-        .setDescription(desc)
-        .addFields({ name: '⏰ Thời gian', value: time })
-        .setColor('#FEE75C')
-        .setFooter({ text: 'Số người tham gia: 0' });
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`join_event_${Date.now()}`)
-          .setLabel('✅ Tham gia / Hủy')
-          .setStyle(ButtonStyle.Success)
-      );
-      return interaction.reply({ embeds: [embed], components: [row] });
-    }
-  } catch (err) {
-    console.error(err);
-    const msg = `❌ Lỗi: ${err.message}`;
-    if (interaction.replied || interaction.deferred) {
-      return interaction.followUp({ content: msg, ephemeral: true });
-    }
-    return interaction.reply({ content: msg, ephemeral: true });
-  }
-});
-
-client.login(process.env.DISCORD_TOKEN);
+        adapterCreator: interaction.
