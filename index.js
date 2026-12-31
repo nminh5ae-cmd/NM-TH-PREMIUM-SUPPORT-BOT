@@ -1,4 +1,4 @@
-/require('dotenv').config();
+require('dotenv').config();
 const {
   Client,
   GatewayIntentBits,
@@ -27,7 +27,20 @@ const { google } = require('googleapis');
 // 0. KHAI BÁO TOÀN BỘ SLASH COMMANDS (/)
 // ==========================================
 const commands = [
-  // 1. ROLE
+  // 1. WELCOME & GOODBYE
+  new SlashCommandBuilder()
+    .setName('welcome')
+    .setDescription('Gửi thử tin nhắn chào mừng thành viên mới')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
+
+  new SlashCommandBuilder()
+    .setName('goodbye')
+    .setDescription('Gửi thử tin nhắn tạm biệt thành viên rời server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
+
+  // 2. ROLE
   new SlashCommandBuilder()
     .setName('role')
     .setDescription('Cấp hoặc gỡ role cho thành viên')
@@ -44,22 +57,14 @@ const commands = [
         )
     ),
 
-  // 2. TICKET SETUP
+  // 3. TICKET SETUP
   new SlashCommandBuilder()
     .setName('ticket-setup')
     .setDescription('Gửi bảng nút bấm mở Ticket hỗ trợ')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption(opt => opt.setName('channel').setDescription('Kênh đặt bảng Ticket').setRequired(true)),
 
-  // 3. BAN
-  new SlashCommandBuilder()
-    .setName('ban')
-    .setDescription('Cấm vĩnh viễn thành viên khỏi server')
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
-    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
-    .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
-
-  // 4. KICK
+  // 4. QUẢN TRỊ: KICK, BAN, MUTE, MESSAGE
   new SlashCommandBuilder()
     .setName('kick')
     .setDescription('Đuổi thành viên khỏi server')
@@ -67,7 +72,13 @@ const commands = [
     .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
     .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
 
-  // 5. MUTE (Timeout)
+  new SlashCommandBuilder()
+    .setName('ban')
+    .setDescription('Cấm vĩnh viễn thành viên khỏi server')
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+    .addUserOption(opt => opt.setName('user').setDescription('Thành viên').setRequired(true))
+    .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
+
   new SlashCommandBuilder()
     .setName('mute')
     .setDescription('Cấm chat thành viên (Timeout)')
@@ -76,16 +87,14 @@ const commands = [
     .addIntegerOption(opt => opt.setName('minutes').setDescription('Số phút mute').setRequired(true))
     .addStringOption(opt => opt.setName('reason').setDescription('Lý do')),
 
-  // 6. PLAY & STOP
   new SlashCommandBuilder()
-    .setName('play')
-    .setDescription('Phát nhạc từ link YouTube hoặc tên bài hát')
-    .addStringOption(opt => opt.setName('url').setDescription('Link YouTube hoặc tên bài hát').setRequired(true)),
-  new SlashCommandBuilder()
-    .setName('stop')
-    .setDescription('Dừng phát nhạc và thoát kênh thoại'),
+    .setName('message')
+    .setDescription('Dùng bot gửi lại tin nhắn của Admin')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption(opt => opt.setName('content').setDescription('Nội dung tin nhắn').setRequired(true))
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh muốn gửi (để trống nếu gửi tại đây)')),
 
-  // 7. GAME
+  // 5. MINIGAME ĐA DẠNG
   new SlashCommandBuilder()
     .setName('game')
     .setDescription('Chơi minigame giải trí')
@@ -94,61 +103,101 @@ const commands = [
         .setDescription('Chọn trò chơi')
         .setRequired(true)
         .addChoices(
-          { name: 'Tung xúc xắc (1-6)', value: 'dice' },
-          { name: 'Tung đồng xu (Sấp/Ngửa)', value: 'coin' },
-          { name: 'Oẳn tù tì (Kéo)', value: 'keo' },
-          { name: 'Oẳn tù tì (Búa)', value: 'bua' },
-          { name: 'Oẳn tù tì (Bao)', value: 'bao' }
+          { name: '🎲 Tung xúc xắc (1-6)', value: 'dice' },
+          { name: '🪙 Tung đồng xu (Sấp/Ngửa)', value: 'coin' },
+          { name: '✌️ Oẳn tù tì (Kéo)', value: 'keo' },
+          { name: '✊ Oẳn tù tì (Búa)', value: 'bua' },
+          { name: '🖐️ Oẳn tù tì (Bao)', value: 'bao' },
+          { name: '🎰 Quay số may mắn (1-100)', value: 'lucky' },
+          { name: '🧠 Câu hỏi nhanh bóng đá / edit', value: 'quiz' }
         )
     ),
 
-  // 8. EVENT
+  // 6. EVENT (Hỗ trợ nhiều sự kiện song song)
   new SlashCommandBuilder()
     .setName('event')
-    .setDescription('Tạo thông báo sự kiện có nút đăng ký tham gia')
+    .setDescription('Tạo sự kiện mới (Đăng ký hoặc Đoán số 1-100 trúng VIP)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageEvents)
+    .addStringOption(opt =>
+      opt.setName('type')
+        .setDescription('Loại sự kiện')
+        .setRequired(true)
+        .addChoices(
+          { name: '🔢 Đoán số 1-100 trúng Premium VIP (Bot tự IB)', value: 'guess_100' },
+          { name: '📅 Sự kiện đăng ký tham gia bình thường', value: 'register' }
+        )
+    )
     .addStringOption(opt => opt.setName('title').setDescription('Tên sự kiện').setRequired(true))
-    .addStringOption(opt => opt.setName('time').setDescription('Thời gian diễn ra').setRequired(true))
-    .addStringOption(opt => opt.setName('desc').setDescription('Mô tả chi tiết').setRequired(true)),
+    .addStringOption(opt => opt.setName('time').setDescription('Thời gian / Hạn chốt').setRequired(true))
+    .addStringOption(opt => opt.setName('desc').setDescription('Mô tả / Thể lệ').setRequired(true)),
 
-  // 9. WELCOME
   new SlashCommandBuilder()
-    .setName('welcome')
-    .setDescription('Gửi thử tin nhắn chào mừng thành viên mới')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
+    .setName('guess')
+    .setDescription('Tham gia đoán số từ 1 đến 100 trong sự kiện đang mở')
+    .addIntegerOption(opt =>
+      opt.setName('number')
+        .setDescription('Con số bạn chọn (1 - 100)')
+        .setRequired(true)
+        .setMinValue(1)
+        .setMaxValue(100)
+    ),
 
-  // 10. GOODBYE
+  // 7. NHẠC: PLAY & STOP
   new SlashCommandBuilder()
-    .setName('goodbye')
-    .setDescription('Gửi thử tin nhắn tạm biệt thành viên rời server')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
-
-  // 11. MESSAGE (Admin dùng bot nhại lại tin nhắn)
+    .setName('play')
+    .setDescription('Phát nhạc từ link YouTube hoặc tên bài hát')
+    .addStringOption(opt => opt.setName('url').setDescription('Link YouTube hoặc tên bài hát').setRequired(true)),
   new SlashCommandBuilder()
-    .setName('message')
-    .setDescription('Dùng bot gửi lại tin nhắn của Admin')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-    .addStringOption(opt => opt.setName('content').setDescription('Nội dung tin nhắn bot sẽ gửi').setRequired(true))
-    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh muốn gửi (để trống nếu gửi tại đây)')),
+    .setName('stop')
+    .setDescription('Dừng phát nhạc và thoát kênh thoại'),
 
-  // 12. DUYET (Admin duyệt thẳng VIP & cấp quyền cho link Drive bất kỳ)
+  // 8. ĐĂNG KÝ EMAIL & DUYỆT TỪNG LINK DRIVE LẺ
+  new SlashCommandBuilder()
+    .setName('register')
+    .setDescription('Đăng ký Email Google Drive để chờ Admin duyệt VIP')
+    .addStringOption(opt => opt.setName('email').setDescription('Gmail nhận quyền Google Drive').setRequired(true)),
+
   new SlashCommandBuilder()
     .setName('duyet')
-    .setDescription('Duyệt Premium VIP và cấp quyền link Google Drive bất kỳ')
+    .setDescription('Duyệt VIP & cấp quyền cho 1 hoặc nhiều link Drive lẻ')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addUserOption(opt => opt.setName('user').setDescription('Khách hàng cần duyệt').setRequired(true))
     .addStringOption(opt => opt.setName('email').setDescription('Email Google Drive của khách').setRequired(true))
-    .addStringOption(opt => opt.setName('link').setDescription('Link file hoặc folder Drive cần cấp (để trống nếu dùng folder mặc định)')),
+    .addStringOption(opt =>
+      opt.setName('links')
+        .setDescription('1 hoặc nhiều link Drive lẻ (cách nhau bằng dấu phẩy ,)')
+        .setRequired(true)
+    )
+    .addBooleanOption(opt =>
+      opt.setName('cap_vip')
+        .setDescription('Có cấp thêm role Premium VIP không? (Mặc định: Có)')
+    ),
+
+  // 9. TÌM KIẾM GOOGLE
+  new SlashCommandBuilder()
+    .setName('search')
+    .setDescription('Tìm kiếm thông tin nhanh trên Google')
+    .addStringOption(opt => opt.setName('query').setDescription('Từ khóa cần tìm').setRequired(true)),
+
+  // 10. GỬI QR THANH TOÁN CỦA ADMIN
+  new SlashCommandBuilder()
+    .setName('qr')
+    .setDescription('Gửi mã QR thanh toán của Admin')
+    .addStringOption(opt => opt.setName('note').setDescription('Ghi chú thêm (vd: số tiền, nội dung CK)')),
 ].map(cmd => cmd.toJSON());
 
-// --- KHỞI TẠO AI GEMINI ---
+// ==========================================
+// 1. CẤU HÌNH AI GEMINI & GOOGLE DRIVE API
+// ==========================================
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-const SYSTEM_PROMPT = `Bạn là trợ lý AI của server Discord chuyên về Football Editing (comp, folder, SCP, preset Alight Motion & After Effects). 
-Trả lời ngắn gọn, thân thiện bằng tiếng Việt. Nếu khách hỏi mua gói Premium VIP, hướng dẫn họ vào kênh buy-premium hoặc mở ticket ở kênh open-ticket.`;
+const SYSTEM_PROMPT = `Bạn là trợ lý AI của server Discord chuyên về Football Editing (Comp, Folder, SCP, Preset Alight Motion & After Effects).
+Trả lời ngắn gọn, thân thiện, rõ ràng bằng tiếng Việt.
+Thông tin mới nhất của server:
+- Muốn mua Premium VIP: vào kênh buy-premium, dùng lệnh /qr để lấy mã chuyển khoản, sau đó mở ticket ở kênh open-ticket.
+- Khách gửi bill và đăng ký email bằng lệnh /register email hoặc !dangky email@gmail.com.
+- Admin duyệt quyền từng link Google Drive lẻ qua lệnh /duyet.
+- Server có autorole tự động, minigame (/game), sự kiện đoán số 1-100 trúng VIP (/guess), phát nhạc (/play, /stop), tìm Google (/search).`;
 
-// --- KHỞI TẠO GOOGLE DRIVE API (đã xử lý sạch dấu " và \n) ---
 const privateKey = process.env.GOOGLE_PRIVATE_KEY
   ?.replace(/^"|"$/g, '')
   .replace(/\\n/g, '\n');
@@ -161,8 +210,20 @@ const auth = new google.auth.JWT(
 );
 const drive = google.drive({ version: 'v3', auth });
 
-// --- BỘ NHỚ TẠM CHO EVENT & PHÁT NHẠC ---
+// --- HÀM TÁCH ID TỪ MỌI DẠNG LINK GOOGLE DRIVE ---
+function extractDriveFileId(raw) {
+  const s = raw.trim();
+  const match =
+    s.match(/\/folders\/([a-zA-Z0-9_-]+)/) ||
+    s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    s.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
+    s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : s;
+}
+
+// --- BỘ NHỚ TẠM ---
 const eventParticipants = new Map();
+const activeGuessEvents = new Map(); // channelId -> { title, secret, winners: Set, guesses: Map }
 const guildPlayers = new Map();
 
 // --- KHỞI TẠO DISCORD CLIENT ---
@@ -181,16 +242,23 @@ client.once(Events.ClientReady, async (c) => {
   try {
     const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
     await rest.put(Routes.applicationCommands(c.user.id), { body: commands });
-    console.log('✅ Đã đăng ký toàn bộ Slash Commands!');
+    console.log('✅ Đã đăng ký toàn bộ Slash Commands mới nhất!');
   } catch (err) {
     console.error('❌ Lỗi đăng ký Slash Commands:', err);
   }
 });
 
 // ==========================================
-// 1A. CHÀO MỪNG THÀNH VIÊN MỚI (WELCOME)
+// 2. WELCOME, AUTOROLE & GOODBYE
 // ==========================================
 client.on(Events.GuildMemberAdd, async (member) => {
+  // Tự động cấp Autorole nếu có biến AUTO_ROLE_ID trên Railway
+  if (process.env.AUTO_ROLE_ID) {
+    await member.roles.add(process.env.AUTO_ROLE_ID).catch(err =>
+      console.error('Lỗi autorole:', err.message)
+    );
+  }
+
   const channel = member.guild.channels.cache.get(process.env.WELCOME_CHANNEL_ID);
   if (!channel) return;
 
@@ -201,7 +269,7 @@ client.on(Events.GuildMemberAdd, async (member) => {
       `Chào mừng ${member} gia nhập cộng đồng **Football Editing**!\n` +
       `• Đọc nội quy tại kênh **📕┃rules**\n` +
       `• Xem nhá hàng comp & preset mới tại **TEASER**\n` +
-      `• Muốn mở khóa toàn bộ kho Comp, SCP, AM/AE Preset? Ghé ngay **👑┃buy-premium**!`
+      `• Muốn mở khóa kho Comp, SCP, AM/AE Preset? Ghé ngay **👑┃buy-premium** hoặc gõ \`/qr\`!`
     )
     .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
     .setFooter({ text: `Thành viên thứ #${member.guild.memberCount}` })
@@ -210,9 +278,6 @@ client.on(Events.GuildMemberAdd, async (member) => {
   await channel.send({ embeds: [welcomeEmbed] });
 });
 
-// ==========================================
-// 1B. TẠM BIỆT THÀNH VIÊN RỜI SERVER (GOODBYE)
-// ==========================================
 client.on(Events.GuildMemberRemove, async (member) => {
   const channelId = process.env.GOODBYE_CHANNEL_ID || process.env.WELCOME_CHANNEL_ID;
   const channel = member.guild.channels.cache.get(channelId);
@@ -233,12 +298,12 @@ client.on(Events.GuildMemberRemove, async (member) => {
 });
 
 // ==========================================
-// 2. XỬ LÝ TIN NHẮN (TICKET, ĐĂNG KÝ EMAIL & CHAT AI)
+// 3. XỬ LÝ TIN NHẮN (!setup-ticket, !dangky, TAG AI)
 // ==========================================
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
 
-  // --- A. Admin gõ !setup-ticket ---
+  // Admin gõ !setup-ticket
   if (
     message.content === '!setup-ticket' &&
     message.member.permissions.has(PermissionFlagsBits.Administrator)
@@ -249,7 +314,7 @@ client.on(Events.MessageCreate, async (message) => {
       .setDescription(
         'Nhấn nút bên dưới để mở phòng chat riêng với Admin khi bạn cần:\n' +
         '• Mua gói **Premium VIP** / gửi bill thanh toán\n' +
-        '• Đăng ký Email nhận quyền Google Drive\n' +
+        '• Đăng ký Email nhận quyền Google Drive (`/register`)\n' +
         '• Báo lỗi link tải hoặc báo cáo leak tài nguyên'
       );
 
@@ -265,7 +330,7 @@ client.on(Events.MessageCreate, async (message) => {
     return message.delete().catch(() => {});
   }
 
-  // --- B. Khách gõ !dangky email@gmail.com ---
+  // Khách gõ !dangky email@gmail.com
   if (message.content.startsWith('!dangky ')) {
     const email = message.content.split(' ')[1]?.trim();
     if (!email || !email.includes('@')) {
@@ -274,28 +339,21 @@ client.on(Events.MessageCreate, async (message) => {
 
     const approveEmbed = new EmbedBuilder()
       .setColor('#2ecc71')
-      .setTitle('📩 Yêu cầu duyệt quyền Google Drive & VIP')
+      .setTitle('📩 Yêu cầu đăng ký Email nhận Google Drive')
       .addFields(
         { name: 'Khách hàng', value: `${message.author} (${message.author.id})`, inline: true },
         { name: 'Email Google', value: `\`${email}\``, inline: true }
-      );
+      )
+      .setFooter({ text: 'Admin dùng lệnh /duyet user:@khach email:... links:... để cấp từng link lẻ' });
 
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`approve_vip:${message.author.id}:${email}`)
-        .setLabel('Duyệt VIP & Cấp Drive')
-        .setEmoji('✅')
-        .setStyle(ButtonStyle.Success)
-    );
-
-    return message.reply({ embeds: [approveEmbed], components: [row] });
+    return message.reply({ embeds: [approveEmbed] });
   }
 
-  // --- C. Bot AI Gemini trả lời khi được tag (@TênBot) ---
+  // Bot AI Gemini tự trả lời khi khách tag (@TênBot)
   if (message.mentions.has(client.user)) {
     const userQuestion = message.content.replace(`<@${client.user.id}>`, '').trim();
     if (!userQuestion) {
-      return message.reply('Chào bạn! Bạn cần hỗ trợ gì về comp, preset hay mua Premium VIP?');
+      return message.reply('Chào bạn! Bạn cần hỗ trợ gì về comp, preset hay mua Premium VIP? Tag mình kèm câu hỏi nhé!');
     }
 
     try {
@@ -304,21 +362,19 @@ client.on(Events.MessageCreate, async (message) => {
         model: 'gemini-2.5-flash',
         contents: `${SYSTEM_PROMPT}\n\nKhách hỏi: ${userQuestion}`,
       });
-
       await message.reply(response.text);
     } catch (error) {
       console.error(error);
-      await message.reply('Mình đang gặp chút sự cố kết nối, bạn thử lại hoặc mở ticket nhé!');
+      await message.reply('Mình đang gặp chút sự cố kết nối AI, bạn thử lại hoặc mở ticket nhé!');
     }
   }
 });
 
 // ==========================================
-// 3. XỬ LÝ NÚT BẤM & SLASH COMMANDS (/)
+// 4. XỬ LÝ NÚT BẤM & SLASH COMMANDS (/)
 // ==========================================
 client.on(Events.InteractionCreate, async (interaction) => {
-  // ---------- A. XỬ LÝ NÚT BẤM ----------
+  // ---------- A. NÚT BẤM ----------
   if (interaction.isButton()) {
-    // --- Mở Ticket ---
     if (interaction.customId === 'open_ticket_btn') {
-      const ticketChannel
+      const ticketChannel = await interaction.guild.channels.
