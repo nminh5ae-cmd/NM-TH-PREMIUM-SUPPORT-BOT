@@ -18,6 +18,7 @@ const {
   createAudioPlayer,
   createAudioResource,
   AudioPlayerStatus,
+  NoSubscriberBehavior,
 } = require('@discordjs/voice');
 const play = require('play-dl');
 const { GoogleGenAI } = require('@google/genai');
@@ -40,7 +41,7 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
 
-  // 2. ROLE
+  // 2. ROLE & AUTOROLE
   new SlashCommandBuilder()
     .setName('role')
     .setDescription('Cấp hoặc gỡ role cho thành viên')
@@ -56,6 +57,12 @@ const commands = [
           { name: 'Gỡ role (remove)', value: 'remove' }
         )
     ),
+
+  new SlashCommandBuilder()
+    .setName('autorole')
+    .setDescription('Bật/tắt hoặc chọn role tự động cấp cho thành viên mới')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addRoleOption(opt => opt.setName('role').setDescription('Chọn role tự động cấp (bỏ trống để tắt)')),
 
   // 3. TICKET SETUP
   new SlashCommandBuilder()
@@ -113,7 +120,7 @@ const commands = [
         )
     ),
 
-  // 6. EVENT (Hỗ trợ nhiều sự kiện song song)
+  // 6. EVENT (Nhiều sự kiện song song: Đoán số 1-100 bot tự IB, Đăng ký thường)
   new SlashCommandBuilder()
     .setName('event')
     .setDescription('Tạo sự kiện mới (Đăng ký hoặc Đoán số 1-100 trúng VIP)')
@@ -196,7 +203,7 @@ Thông tin mới nhất của server:
 - Muốn mua Premium VIP: vào kênh buy-premium, dùng lệnh /qr để lấy mã chuyển khoản, sau đó mở ticket ở kênh open-ticket.
 - Khách gửi bill và đăng ký email bằng lệnh /register email hoặc !dangky email@gmail.com.
 - Admin duyệt quyền từng link Google Drive lẻ qua lệnh /duyet.
-- Server có autorole tự động, minigame (/game), sự kiện đoán số 1-100 trúng VIP (/guess), phát nhạc (/play, /stop), tìm Google (/search).`;
+- Server có autorole tự động (/autorole), minigame (/game), sự kiện đoán số 1-100 trúng VIP (/guess), phát nhạc (/play, /stop), tìm Google (/search).`;
 
 const privateKey = process.env.GOOGLE_PRIVATE_KEY
   ?.replace(/^"|"$/g, '')
@@ -210,7 +217,6 @@ const auth = new google.auth.JWT(
 );
 const drive = google.drive({ version: 'v3', auth });
 
-// --- HÀM TÁCH ID TỪ MỌI DẠNG LINK GOOGLE DRIVE ---
 function extractDriveFileId(raw) {
   const s = raw.trim();
   const match =
@@ -223,8 +229,9 @@ function extractDriveFileId(raw) {
 
 // --- BỘ NHỚ TẠM ---
 const eventParticipants = new Map();
-const activeGuessEvents = new Map(); // channelId -> { title, secret, winners: Set, guesses: Map }
+const activeGuessEvents = new Map();
 const guildPlayers = new Map();
+const guildAutoRoles = new Map();
 
 // --- KHỞI TẠO DISCORD CLIENT ---
 const client = new Client({
@@ -252,9 +259,9 @@ client.once(Events.ClientReady, async (c) => {
 // 2. WELCOME, AUTOROLE & GOODBYE
 // ==========================================
 client.on(Events.GuildMemberAdd, async (member) => {
-  // Tự động cấp Autorole nếu có biến AUTO_ROLE_ID trên Railway
-  if (process.env.AUTO_ROLE_ID) {
-    await member.roles.add(process.env.AUTO_ROLE_ID).catch(err =>
+  const autoRoleId = guildAutoRoles.get(member.guild.id) || process.env.AUTO_ROLE_ID;
+  if (autoRoleId) {
+    await member.roles.add(autoRoleId).catch(err =>
       console.error('Lỗi autorole:', err.message)
     );
   }
@@ -269,7 +276,7 @@ client.on(Events.GuildMemberAdd, async (member) => {
       `Chào mừng ${member} gia nhập cộng đồng **Football Editing**!\n` +
       `• Đọc nội quy tại kênh **📕┃rules**\n` +
       `• Xem nhá hàng comp & preset mới tại **TEASER**\n` +
-      `• Muốn mở khóa kho Comp, SCP, AM/AE Preset? Ghé ngay **👑┃buy-premium** hoặc gõ \`/qr\`!`
+      `• Mua **Premium VIP**: ghé ngay **👑┃buy-premium** hoặc gõ \`/qr\`!`
     )
     .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
     .setFooter({ text: `Thành viên thứ #${member.guild.memberCount}` })
@@ -303,7 +310,6 @@ client.on(Events.GuildMemberRemove, async (member) => {
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
 
-  // Admin gõ !setup-ticket
   if (
     message.content === '!setup-ticket' &&
     message.member.permissions.has(PermissionFlagsBits.Administrator)
@@ -330,7 +336,6 @@ client.on(Events.MessageCreate, async (message) => {
     return message.delete().catch(() => {});
   }
 
-  // Khách gõ !dangky email@gmail.com
   if (message.content.startsWith('!dangky ')) {
     const email = message.content.split(' ')[1]?.trim();
     if (!email || !email.includes('@')) {
@@ -349,7 +354,6 @@ client.on(Events.MessageCreate, async (message) => {
     return message.reply({ embeds: [approveEmbed] });
   }
 
-  // Bot AI Gemini tự trả lời khi khách tag (@TênBot)
   if (message.mentions.has(client.user)) {
     const userQuestion = message.content.replace(`<@${client.user.id}>`, '').trim();
     if (!userQuestion) {
@@ -376,34 +380,50 @@ client.on(Events.MessageCreate, async (message) => {
 client.on(Events.InteractionCreate, async (interaction) => {
   // ---------- A. NÚT BẤM ----------
   if (interaction.isButton()) {
+    // ĐÃ SỬA LỖI MỞ TICKET: deferReply + try/catch + fallback nếu category sai
     if (interaction.customId === 'open_ticket_btn') {
-      const ticketChannel = await interaction.guild.channels.create({
-        name: `ticket-${interaction.user.username}`,
-        type: ChannelType.GuildText,
-        parent: process.env.TICKET_CATEGORY_ID || null,
-        permissionOverwrites: [
-          { id: interaction.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
-          { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
-          ...(process.env.ADMIN_ROLE_ID
-            ? [{ id: process.env.ADMIN_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }]
-            : []),
-        ],
-      });
+      await interaction.deferReply({ ephemeral: true });
 
-      const closeRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('close_ticket_btn')
-          .setLabel('Đóng Ticket')
-          .setEmoji('🔒')
-          .setStyle(ButtonStyle.Danger)
-      );
+      try {
+        const parentId = process.env.TICKET_CATEGORY_ID;
+        const validCategory =
+          parentId && interaction.guild.channels.cache.get(parentId)?.type === ChannelType.GuildCategory
+            ? parentId
+            : null;
 
-      await ticketChannel.send({
-        content: `Chào ${interaction.user}, vui lòng gõ \`/qr\` để lấy mã chuyển khoản, gửi bill và dùng \`/register <email>\` để Admin duyệt nhé!`,
-        components: [closeRow],
-      });
+        const ticketChannel = await interaction.guild.channels.create({
+          name: `ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}`,
+          type: ChannelType.GuildText,
+          parent: validCategory,
+          permissionOverwrites: [
+            { id: interaction.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+            { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+            ...(process.env.ADMIN_ROLE_ID
+              ? [{ id: process.env.ADMIN_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }]
+              : []),
+          ],
+        });
 
-      return interaction.reply({ content: `Đã mở ticket của bạn tại: ${ticketChannel}`, ephemeral: true });
+        const closeRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId('close_ticket_btn')
+            .setLabel('Đóng Ticket')
+            .setEmoji('🔒')
+            .setStyle(ButtonStyle.Danger)
+        );
+
+        await ticketChannel.send({
+          content: `Chào ${interaction.user}, vui lòng gõ \`/qr\` để lấy mã chuyển khoản, gửi bill và dùng \`/register <email>\` để Admin duyệt nhé!`,
+          components: [closeRow],
+        });
+
+        return interaction.editReply({ content: `✅ Đã mở ticket của bạn tại: ${ticketChannel}` });
+      } catch (err) {
+        console.error('Lỗi mở ticket:', err);
+        return interaction.editReply({
+          content: `❌ Không thể tạo ticket: \`${err.message}\`\n(Hãy kiểm tra bot đã có quyền **Manage Channels** chưa.)`,
+        });
+      }
     }
 
     if (interaction.customId === 'close_ticket_btn') {
@@ -483,13 +503,29 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
     }
 
+    // /autorole
+    if (commandName === 'autorole') {
+      const role = interaction.options.getRole('role');
+      if (!role) {
+        guildAutoRoles.delete(interaction.guild.id);
+        return interaction.reply('✅ Đã **tắt** autorole tạm thời trên server.');
+      }
+      guildAutoRoles.set(interaction.guild.id, role.id);
+      return interaction.reply(`✅ Đã cài **autorole**: thành viên mới vào sẽ tự động nhận role **${role.name}**!`);
+    }
+
     // /ticket-setup
     if (commandName === 'ticket-setup') {
       const channel = interaction.options.getChannel('channel');
       const embed = new EmbedBuilder()
         .setColor('#f1c40f')
         .setTitle('🎫 HỖ TRỢ & MUA PREMIUM VIP')
-        .setDescription('Nhấn nút bên dưới để mở phòng chat riêng với Admin!');
+        .setDescription(
+          'Nhấn nút bên dưới để mở phòng chat riêng với Admin khi bạn cần:\n' +
+          '• Mua gói **Premium VIP** / gửi bill thanh toán\n' +
+          '• Đăng ký Email nhận quyền Google Drive (`/register`)\n' +
+          '• Báo lỗi link tải hoặc báo cáo leak tài nguyên'
+        );
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('open_ticket_btn')
@@ -608,7 +644,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
       if (num === ev.secret) {
         ev.ended = true;
-        // Tự động IB (DM) cho người trúng
         await interaction.user.send(
           `🎉 **CHÚC MỪNG BẠN ĐÃ TRÚNG THƯỞNG SỰ KIỆN "${ev.title}"!**\n` +
           `Con số bí mật chính xác là **${ev.secret}**.\n` +
@@ -623,51 +658,79 @@ client.on(Events.InteractionCreate, async (interaction) => {
       });
     }
 
-    // /play & /stop
+    // /play & /stop (ĐÃ SỬA LỖI)
     if (commandName === 'play') {
       const voiceChannel = interaction.member.voice.channel;
-      if (!voiceChannel) return interaction.reply({ content: '⚠️ Bạn cần vào kênh thoại trước!', ephemeral: true });
+      if (!voiceChannel) {
+        return interaction.reply({ content: '⚠️ Bạn cần vào một kênh thoại (Voice Channel) trước khi gọi `/play`!', ephemeral: true });
+      }
+
       let query = interaction.options.getString('url').trim();
       await interaction.deferReply();
 
-      if (query.includes('youtu.be/')) {
-        const videoId = query.split('youtu.be/')[1].split(/[?&]/)[0];
-        query = `https://www.youtube.com/watch?v=${videoId}`;
-      } else if (query.includes('youtube.com/watch')) {
-        const urlObj = new URL(query);
-        const videoId = urlObj.searchParams.get('v');
-        if (videoId) query = `https://www.youtube.com/watch?v=${videoId}`;
+      try {
+        if (query.includes('youtu.be/')) {
+          const videoId = query.split('youtu.be/')[1].split(/[?&]/)[0];
+          query = `https://www.youtube.com/watch?v=${videoId}`;
+        } else if (query.includes('youtube.com/watch')) {
+          const urlObj = new URL(query);
+          const videoId = urlObj.searchParams.get('v');
+          if (videoId) query = `https://www.youtube.com/watch?v=${videoId}`;
+        }
+
+        let targetUrl = query;
+        let songTitle = query;
+
+        if (!query.startsWith('http://') && !query.startsWith('https://')) {
+          const searchResults = await play.search(query, { limit: 1, source: { youtube: 'video' } });
+          if (!searchResults.length) {
+            return interaction.editReply('❌ Không tìm thấy bài hát phù hợp trên YouTube.');
+          }
+          targetUrl = searchResults[0].url;
+          songTitle = searchResults[0].title;
+        }
+
+        const stream = await play.stream(targetUrl, { discordPlayerCompatibility: true });
+        const resource = createAudioResource(stream.stream, { inputType: stream.type });
+
+        // Dừng phiên cũ nếu có
+        const oldSession = guildPlayers.get(interaction.guild.id);
+        if (oldSession) {
+          oldSession.player.stop();
+          oldSession.connection.destroy();
+          guildPlayers.delete(interaction.guild.id);
+        }
+
+        const player = createAudioPlayer({
+          behaviors: { noSubscriber: NoSubscriberBehavior.Pause },
+        });
+        const connection = joinVoiceChannel({
+          channelId: voiceChannel.id,
+          guildId: interaction.guild.id,
+          adapterCreator: interaction.guild.voiceAdapterCreator,
+          selfDeaf: true,
+        });
+
+        player.play(resource);
+        connection.subscribe(player);
+        guildPlayers.set(interaction.guild.id, { connection, player });
+
+        player.on(AudioPlayerStatus.Idle, () => {
+          connection.destroy();
+          guildPlayers.delete(interaction.guild.id);
+        });
+
+        player.on('error', (err) => {
+          console.error('Lỗi phát nhạc:', err);
+          connection.destroy();
+          guildPlayers.delete(interaction.guild.id);
+        });
+
+        return interaction.editReply(`🎵 Đang phát nhạc: **${songTitle}**\n${targetUrl}`);
+      } catch (err) {
+        console.error('Lỗi lệnh /play:', err);
+        return interaction.editReply(`❌ Không thể phát bài này: \`${err.message}\``);
       }
-
-      let targetUrl = query;
-      let songTitle = query;
-
-      if (!query.startsWith('http://') && !query.startsWith('https://')) {
-        const searchResults = await play.search(query, { limit: 1 });
-        if (!searchResults.length) return interaction.editReply('❌ Không tìm thấy bài hát phù hợp trên YouTube.');
-        targetUrl = searchResults[0].url;
-        songTitle = searchResults[0].title;
-      }
-
-      const stream = await play.stream(targetUrl);
-      const resource = createAudioResource(stream.stream, { inputType: stream.type });
-      const player = createAudioPlayer();
-      const connection = joinVoiceChannel({
-        channelId: voiceChannel.id,
-        guildId: interaction.guild.id,
-        adapterCreator: interaction.guild.voiceAdapterCreator,
-      });
-
-      player.play(resource);
-      connection.subscribe(player);
-      guildPlayers.set(interaction.guild.id, { connection, player });
-
-      player.on(AudioPlayerStatus.Idle, () => {
-        connection.destroy();
-        guildPlayers.delete(interaction.guild.id);
-      });
-
-      return interaction.editReply(`🎵 Đang phát nhạc: **${songTitle}**\n${targetUrl}`);
     }
 
     if (commandName === 'stop') {
