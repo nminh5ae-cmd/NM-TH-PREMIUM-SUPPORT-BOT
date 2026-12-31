@@ -427,4 +427,16 @@ client.on(Events.InteractionCreate, async (interaction) => {
           .setLabel('✅ Tham gia / Hủy')
           .setStyle(ButtonStyle.Success)
       );
-      return interaction.reply({ embeds: [embed],
+      return interaction.reply({ embeds: [embed], components: [row] });
+    }
+  } catch (err) {
+    console.error(err);
+    const msg = `❌ Lỗi: ${err.message}`;
+    if (interaction.replied || interaction.deferred) {
+      return interaction.followUp({ content: msg, ephemeral: true });
+    }
+    return interaction.reply({ content: msg, ephemeral: true });
+  }
+});
+
+client.login(process.env.DISCORD_TOKEN);
