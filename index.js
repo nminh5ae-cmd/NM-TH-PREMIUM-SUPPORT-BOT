@@ -1496,5 +1496,4 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return interaction.reply({ content: msg, ephemeral: true });
   }
 });
-
 client.login(process.env.DISCORD_TOKEN);
