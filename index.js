@@ -48,17 +48,17 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
 
-  // 2. ĐĂNG BÀI DUYỆT LINK ĐẸP KÈM ẢNH POSTER & NÚT APPROVE LINK
+  // 2. TẠO BÀI ĐĂNG MỚI TRONG DIỄN ĐÀN #comp + NÚT APPROVE LINK
   new SlashCommandBuilder()
     .setName('access-post')
-    .setDescription('Đăng bài DRIVE ACCESS REQUEST kèm ảnh poster & nút Approve Link')
+    .setDescription('Tự tạo bài đăng mới trong diễn đàn #comp kèm poster & nút Approve Link')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addStringOption(opt => opt.setName('link').setDescription('Link Google Drive').setRequired(true))
-    .addAttachmentOption(opt => opt.setName('image').setDescription('Ảnh poster đính kèm (tùy chọn)'))
-    .addStringOption(opt => opt.setName('item').setDescription('Tên file/folder hiển thị (bỏ trống bot tự lấy từ Drive)'))
+    .addAttachmentOption(opt => opt.setName('image').setDescription('Ảnh poster / thumbnail bài đăng'))
+    .addStringOption(opt => opt.setName('title').setDescription('Tiêu đề bài viết trong #comp (bỏ trống bot tự lấy tên file)'))
     .addStringOption(opt => opt.setName('duration').setDescription('Thời lượng, vd: 23:58 (bỏ trống bot tự lấy từ Drive)'))
     .addStringOption(opt => opt.setName('size').setDescription('Dung lượng, vd: 2.72 GB (bỏ trống bot tự lấy từ Drive)'))
-    .addChannelOption(opt => opt.setName('channel').setDescription('Bài viết/Kênh đăng (để trống sẽ gửi tại đây)')),
+    .addChannelOption(opt => opt.setName('channel').setDescription('Kênh diễn đàn #comp (bỏ trống tự tìm theo COMP_CHANNEL_ID)')),
 
   // 3. ROLE & AUTOROLE
   new SlashCommandBuilder()
@@ -835,22 +835,30 @@ client.on(Events.InteractionCreate, async (interaction) => {
   const { commandName } = interaction;
 
   try {
-    // /access-post (Admin đăng bài duyệt link đẹp kèm poster & nút Approve Link)
+    // /access-post (Tự tạo bài đăng mới trong diễn đàn #comp + ảnh thumbnail + nút Approve Link)
     if (commandName === 'access-post') {
       const rawLink = interaction.options.getString('link').trim();
       const attachment = interaction.options.getAttachment('image');
-      const customItem = interaction.options.getString('item');
+      const customTitle = interaction.options.getString('title');
       const customDuration = interaction.options.getString('duration');
       const customSize = interaction.options.getString('size');
-      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+
+      const targetChannel =
+        interaction.options.getChannel('channel') ||
+        (process.env.COMP_CHANNEL_ID ? interaction.guild.channels.cache.get(process.env.COMP_CHANNEL_ID) : null) ||
+        interaction.guild.channels.cache.find(
+          c => c.type === ChannelType.GuildForum && c.name.toLowerCase().includes('comp')
+        ) ||
+        interaction.channel;
 
       await interaction.deferReply({ ephemeral: true });
       const fileId = extractDriveFileId(rawLink);
       const meta = await fetchDriveFileMeta(fileId);
+      const postTitle = (customTitle || meta.name || 'New Comp').slice(0, 100);
 
       const payload = buildAccessRequestMessage({
         uploader: interaction.user,
-        itemName: customItem || meta.name,
+        itemName: meta.name,
         link: rawLink,
         duration: customDuration || meta.duration,
         size: customSize || meta.size,
@@ -859,6 +867,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
       if (attachment) {
         payload.files = [{ attachment: attachment.url, name: attachment.name || 'poster.png' }];
+      }
+
+      if (targetChannel.type === ChannelType.GuildForum) {
+        const thread = await targetChannel.threads.create({
+          name: postTitle,
+          message: payload,
+        });
+        return interaction.editReply(`✅ Đã tạo bài đăng mới trong diễn đàn **#${targetChannel.name}**: ${thread}`);
       }
 
       await targetChannel.send(payload);
