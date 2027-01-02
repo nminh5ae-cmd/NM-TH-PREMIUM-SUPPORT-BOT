@@ -48,7 +48,19 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption(opt => opt.setName('channel').setDescription('Kênh gửi (để trống nếu gửi tại đây)')),
 
-  // 2. ROLE & AUTOROLE
+  // 2. ĐĂNG BÀI DUYỆT LINK ĐẸP KÈM ẢNH POSTER & NÚT APPROVE LINK
+  new SlashCommandBuilder()
+    .setName('access-post')
+    .setDescription('Đăng bài DRIVE ACCESS REQUEST kèm ảnh poster & nút Approve Link')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption(opt => opt.setName('link').setDescription('Link Google Drive').setRequired(true))
+    .addAttachmentOption(opt => opt.setName('image').setDescription('Ảnh poster đính kèm (tùy chọn)'))
+    .addStringOption(opt => opt.setName('item').setDescription('Tên file/folder hiển thị (bỏ trống bot tự lấy từ Drive)'))
+    .addStringOption(opt => opt.setName('duration').setDescription('Thời lượng, vd: 23:58 (bỏ trống bot tự lấy từ Drive)'))
+    .addStringOption(opt => opt.setName('size').setDescription('Dung lượng, vd: 2.72 GB (bỏ trống bot tự lấy từ Drive)'))
+    .addChannelOption(opt => opt.setName('channel').setDescription('Bài viết/Kênh đăng (để trống sẽ gửi tại đây)')),
+
+  // 3. ROLE & AUTOROLE
   new SlashCommandBuilder()
     .setName('role')
     .setDescription('Cấp hoặc gỡ role cho thành viên')
@@ -71,14 +83,14 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addRoleOption(opt => opt.setName('role').setDescription('Chọn role tự động cấp (bỏ trống để tắt)')),
 
-  // 3. TICKET SETUP
+  // 4. TICKET SETUP
   new SlashCommandBuilder()
     .setName('ticket-setup')
     .setDescription('Gửi bảng nút bấm mở Ticket hỗ trợ')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption(opt => opt.setName('channel').setDescription('Kênh đặt bảng Ticket').setRequired(true)),
 
-  // 4. QUẢN TRỊ: KICK, BAN, MUTE, MESSAGE, QR
+  // 5. QUẢN TRỊ: KICK, BAN, MUTE, MESSAGE, QR
   new SlashCommandBuilder()
     .setName('kick')
     .setDescription('Đuổi thành viên khỏi server')
@@ -113,7 +125,7 @@ const commands = [
     .setDescription('Gửi mã QR thanh toán của Admin')
     .addStringOption(opt => opt.setName('note').setDescription('Ghi chú thêm (vd: số tiền, nội dung CK)')),
 
-  // 5. HỆ THỐNG XU (ECONOMY) & TRÒ CHƠI CƯỢC VUI
+  // 6. HỆ THỐNG XU (ECONOMY) & TRÒ CHƠI CƯỢC VUI
   new SlashCommandBuilder()
     .setName('daily')
     .setDescription('Điểm danh nhận xu server mỗi ngày'),
@@ -184,7 +196,7 @@ const commands = [
     )
     .addIntegerOption(opt => opt.setName('amount').setDescription('Số xu đặt cược').setRequired(true).setMinValue(1)),
 
-  // 6. MINIGAME ĐA DẠNG
+  // 7. MINIGAME ĐA DẠNG
   new SlashCommandBuilder()
     .setName('game')
     .setDescription('Chơi minigame giải trí')
@@ -207,7 +219,7 @@ const commands = [
         )
     ),
 
-  // 7. EVENT & DROP
+  // 8. EVENT & DROP
   new SlashCommandBuilder()
     .setName('event')
     .setDescription('Tạo sự kiện mới (Đăng ký hoặc Đoán số 1-100 trúng VIP)')
@@ -244,7 +256,7 @@ const commands = [
     .addStringOption(opt => opt.setName('reward').setDescription('Nội dung quà/link sẽ gửi riêng qua IB').setRequired(true))
     .addIntegerOption(opt => opt.setName('slots').setDescription('Số người trúng nhanh nhất (mặc định 3)')),
 
-  // 8. ĐĂNG KÝ EMAIL, KIỂM TRA, DUYỆT (PREMIUM VIP & ADMIN - GIỚI HẠN 3 LINK/NGÀY) & THU HỒI DRIVE
+  // 9. ĐĂNG KÝ EMAIL, KIỂM TRA, DUYỆT & THU HỒI DRIVE
   new SlashCommandBuilder()
     .setName('register')
     .setDescription('Đăng ký Email Google Drive (hoặc gõ thẳng email vào kênh #show-email)')
@@ -299,7 +311,7 @@ const SYSTEM_PROMPT = `Bạn là trợ lý AI của server Discord hỗ trợ Pr
 Trả lời ngắn gọn, thân thiện, rõ ràng bằng tiếng Việt.
 Thông tin mới nhất của server:
 - Xác nhận Email: khách chỉ cần gõ thẳng Gmail của mình vào kênh #show-email (hoặc dùng /register email:<gmail>).
-- Tự động duyệt link: thành viên có role Premium VIP có thể thả link Google Drive vào kênh #access hoặc dùng lệnh /duyet links:<link> (giới hạn ${DAILY_LINK_LIMIT} link/ngày).
+- Tự động duyệt link: thành viên có role Premium VIP bấm nút "Approve Link" trong các bài viết của diễn đàn #comp hoặc dùng lệnh /duyet links:<link> (giới hạn ${DAILY_LINK_LIMIT} link/ngày).
 - Mua Premium VIP: gõ /qr lấy mã chuyển khoản, mở Ticket gửi bill.
 - Hệ thống xu & minigame: /daily, /balance, /top, /give, /taixiu, /baucua, /slot, /coinflip, /game, /guess, /drop.`;
 
@@ -325,8 +337,64 @@ function extractDriveFileId(raw) {
   return match ? match[1] : s;
 }
 
+function formatBytes(bytes) {
+  const num = Number(bytes);
+  if (!num || Number.isNaN(num)) return 'N/A';
+  if (num >= 1024 ** 3) return `${(num / 1024 ** 3).toFixed(2)} GB`;
+  if (num >= 1024 ** 2) return `${(num / 1024 ** 2).toFixed(2)} MB`;
+  return `${(num / 1024).toFixed(1)} KB`;
+}
+
+function formatDuration(ms) {
+  const totalSec = Math.floor(Number(ms) / 1000);
+  if (!totalSec || Number.isNaN(totalSec)) return 'N/A';
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+async function fetchDriveFileMeta(fileId) {
+  try {
+    const res = await drive.files.get({
+      fileId,
+      fields: 'name,size,videoMediaMetadata(durationMillis)',
+    });
+    return {
+      name: res.data.name || fileId,
+      size: res.data.size ? formatBytes(res.data.size) : 'Folder / N/A',
+      duration: res.data.videoMediaMetadata?.durationMillis
+        ? formatDuration(res.data.videoMediaMetadata.durationMillis)
+        : 'N/A',
+    };
+  } catch {
+    return { name: fileId, size: 'N/A', duration: 'N/A' };
+  }
+}
+
+function buildAccessRequestMessage({ uploader, itemName, link, duration, size, fileId }) {
+  const content =
+    `✅ **DRIVE ACCESS REQUEST**\n` +
+    `> 👤 **Upload by:** ${uploader}\n` +
+    `> 📁 **Item:** [${itemName}](${link})\n` +
+    `> ⏳ **Duration:** \`${duration}\`\n` +
+    `> ⚖️ **Size:** \`${size}\`\n` +
+    `Select the button below to approve the link`;
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`approve_drive_${fileId}`)
+      .setLabel('Approve Link')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success)
+  );
+
+  return { content, components: [row] };
+}
+
 function getTodayKey() {
-  return new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  return new Date().toISOString().slice(0, 10);
 }
 
 function getDailyUsed(userId) {
@@ -379,7 +447,7 @@ const SLOT_SYMBOLS = ['⚽', '👑', '🔥', '💎', '🏆', '7️⃣'];
 // --- BỘ NHỚ TẠM ---
 const userEmails = new Map();
 const userApprovedCount = new Map();
-const userDailyLinks = new Map(); // userId -> { date: 'YYYY-MM-DD', count: number }
+const userDailyLinks = new Map();
 const userCoins = new Map();
 const userDaily = new Map();
 const eventParticipants = new Map();
@@ -454,9 +522,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
   const goodbyeEmbed = new EmbedBuilder()
     .setColor('#e74c3c')
     .setTitle(`👋 Tạm biệt ${member.user.username}!`)
-    .setDescription(
-      `**${member.user.tag}** đã rời khỏi server. Hẹn gặp lại!`
-    )
+    .setDescription(`**${member.user.tag}** đã rời khỏi server. Hẹn gặp lại!`)
     .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
     .setFooter({ text: `Thành viên còn lại: ${member.guild.memberCount}` })
     .setTimestamp();
@@ -465,7 +531,7 @@ client.on(Events.GuildMemberRemove, async (member) => {
 });
 
 // ==========================================
-// 3. XỬ LÝ TIN NHẮN (#SHOW-EMAIL, AUTO-DUYỆT #ACCESS, !setup-ticket, !dangky, AI)
+// 3. XỬ LÝ TIN NHẮN (#SHOW-EMAIL, DIỄN ĐÀN #COMP, !setup-ticket, !dangky, AI)
 // ==========================================
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
@@ -485,87 +551,37 @@ client.on(Events.MessageCreate, async (message) => {
     }
   }
 
-  // --- B. TỰ ĐỘNG DUYỆT LINK GOOGLE DRIVE KHI KHÁCH THẢ VÀO KÊNH #access (GIỚI HẠN 3 LINK/NGÀY) ---
-  const isAccessChannel =
-    (process.env.ACCESS_CHANNEL_ID && message.channel.id === process.env.ACCESS_CHANNEL_ID) ||
-    message.channel.name?.toLowerCase().includes('access');
+  // --- B. DIỄN ĐÀN #comp: TỰ TẠO THẺ "DRIVE ACCESS REQUEST" + NÚT "Approve Link" ---
+  const isCompForumThread =
+    message.channel.isThread() && (
+      (process.env.COMP_CHANNEL_ID && message.channel.parentId === process.env.COMP_CHANNEL_ID) ||
+      message.channel.parent?.name?.toLowerCase().includes('comp')
+    );
 
   const driveLinks = message.content.match(/https?:\/\/drive\.google\.com\/[^\s]+/gi);
-  if (isAccessChannel && driveLinks && driveLinks.length > 0) {
-    const email = userEmails.get(message.author.id);
-    if (!email) {
-      return message.reply(
-        `⚠️ ${message.author}, bạn chưa xác nhận Gmail!\n` +
-        `Vui lòng gõ thẳng Gmail của bạn vào kênh **#show-email** (hoặc dùng \`/register\`) rồi thả lại link nhé.`
-      );
-    }
-
-    const isAdmin =
-      message.member?.permissions.has(PermissionFlagsBits.Administrator) ||
-      (process.env.ADMIN_ROLE_ID && message.member?.roles.cache.has(process.env.ADMIN_ROLE_ID));
-
-    const usedToday = getDailyUsed(message.author.id);
-    const remaining = DAILY_LINK_LIMIT - usedToday;
-
-    if (!isAdmin && remaining <= 0) {
-      return message.reply(
-        `⛔ ${message.author}, bạn đã dùng hết **${DAILY_LINK_LIMIT}/${DAILY_LINK_LIMIT} lượt duyệt link hôm nay**. Vui lòng quay lại vào ngày mai nhé!`
-      );
-    }
-
-    if (!isAdmin && driveLinks.length > remaining) {
-      return message.reply(
-        `⚠️ ${message.author}, bạn gửi **${driveLinks.length} link** nhưng hôm nay chỉ còn **${remaining}/${DAILY_LINK_LIMIT} lượt**! Vui lòng gửi tối đa **${remaining} link**.`
-      );
-    }
-
-    const ok = [];
-    const fail = [];
+  if (isCompForumThread && driveLinks && driveLinks.length > 0) {
+    const firstImage = message.attachments.find(a => a.contentType?.startsWith('image/'));
 
     for (const rawLink of driveLinks) {
       const fileId = extractDriveFileId(rawLink);
-      try {
-        await drive.permissions.create({
-          fileId,
-          requestBody: { type: 'user', role: 'reader', emailAddress: email },
-          sendNotificationEmail: true,
-        });
-        ok.push(fileId);
-      } catch (err) {
-        fail.push(`${fileId} (${err.message})`);
+      const meta = await fetchDriveFileMeta(fileId);
+      const payload = buildAccessRequestMessage({
+        uploader: message.author,
+        itemName: meta.name,
+        link: rawLink,
+        duration: meta.duration,
+        size: meta.size,
+        fileId,
+      });
+
+      if (firstImage) {
+        payload.files = [{ attachment: firstImage.url, name: firstImage.name || 'poster.png' }];
       }
+
+      await message.channel.send(payload);
     }
 
-    if (ok.length > 0) {
-      const prevCount = userApprovedCount.get(message.author.id) || 0;
-      userApprovedCount.set(message.author.id, prevCount + ok.length);
-      if (!isAdmin) addDailyUsed(message.author.id, ok.length);
-
-      if (process.env.LOG_VIP_CHANNEL_ID) {
-        const logCh = message.guild.channels.cache.get(process.env.LOG_VIP_CHANNEL_ID);
-        if (logCh) {
-          const logEmbed = new EmbedBuilder()
-            .setColor('#2ecc71')
-            .setTitle('🧾 AUTO-LOG DUYỆT KÊNH #ACCESS')
-            .addFields(
-              { name: 'Khách', value: `${message.author} (${message.author.id})`, inline: true },
-              { name: 'Email', value: `\`${email}\``, inline: true },
-              { name: 'Hôm nay', value: `${isAdmin ? 'Admin' : `${getDailyUsed(message.author.id)}/${DAILY_LINK_LIMIT}`}`, inline: true },
-              { name: 'Link ID thành công', value: ok.map(id => `\`${id}\``).join(', ') }
-            )
-            .setTimestamp();
-          await logCh.send({ embeds: [logEmbed] }).catch(() => {});
-        }
-      }
-    }
-
-    let replyText = '';
-    if (ok.length > 0) {
-      const limitInfo = isAdmin ? '' : ` (Hôm nay: **${getDailyUsed(message.author.id)}/${DAILY_LINK_LIMIT}** link)`;
-      replyText += `✅ **Đã duyệt** ${ok.length} link Google Drive cho ${message.author} (\`${email}\`)${limitInfo}!\n`;
-    }
-    if (fail.length > 0) replyText += `❌ **Lỗi (${fail.length} link):** ${fail.join('; ')}`;
-    return message.reply(replyText.trim());
+    return message.delete().catch(() => {});
   }
 
   // --- C. Auto-FAQ nhẹ (không ping) ---
@@ -580,7 +596,7 @@ client.on(Events.MessageCreate, async (message) => {
       '👑 **Hướng dẫn mua Premium VIP nhanh:**\n' +
       '1. Gõ `/qr` để lấy mã thanh toán.\n' +
       '2. Bấm nút **Mở Ticket** để gửi bill và gõ Gmail vào **#show-email**.\n' +
-      `3. Sau khi có VIP, thả link vào kênh **#access** hoặc dùng \`/duyet\` (tối đa **${DAILY_LINK_LIMIT} link/ngày**)!`
+      `3. Sau khi có VIP, bấm nút **Approve Link** trong các bài viết ở diễn đàn **#comp** hoặc dùng \`/duyet\` (tối đa **${DAILY_LINK_LIMIT} link/ngày**)!`
     );
   }
 
@@ -630,7 +646,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (isDirectlyMentioned) {
     const userQuestion = message.content.replace(new RegExp(`<@!?${client.user.id}>`, 'g'), '').trim();
     if (!userQuestion) {
-      return message.reply('Chào bạn! Bạn cần hỗ trợ gì về xác nhận email `#show-email`, duyệt link `#access` / `/duyet` hay mua Premium VIP?');
+      return message.reply('Chào bạn! Bạn cần hỗ trợ gì về xác nhận email `#show-email`, nút `Approve Link` ở diễn đàn `#comp` hay mua Premium VIP?');
     }
 
     try {
@@ -653,6 +669,78 @@ client.on(Events.MessageCreate, async (message) => {
 client.on(Events.InteractionCreate, async (interaction) => {
   // ---------- A. NÚT BẤM ----------
   if (interaction.isButton()) {
+    // NÚT "Approve Link" TRONG BÀI VIẾT DIỄN ĐÀN #comp
+    if (interaction.customId.startsWith('approve_drive_')) {
+      const fileId = interaction.customId.replace('approve_drive_', '');
+
+      const isAdmin =
+        interaction.member.permissions.has(PermissionFlagsBits.Administrator) ||
+        (process.env.ADMIN_ROLE_ID && interaction.member.roles.cache.has(process.env.ADMIN_ROLE_ID));
+      const isVip =
+        process.env.VIP_ROLE_ID && interaction.member.roles.cache.has(process.env.VIP_ROLE_ID);
+
+      if (!isAdmin && !isVip) {
+        return interaction.reply({
+          content: '⛔ Nút này chỉ dành cho **Premium VIP** hoặc **Admin**! Hãy mua VIP để mở khóa.',
+          ephemeral: true,
+        });
+      }
+
+      const email = userEmails.get(interaction.user.id);
+      if (!email) {
+        return interaction.reply({
+          content: '⚠️ Bạn chưa xác nhận Gmail! Vui lòng gõ thẳng Gmail của bạn vào kênh **#show-email** (hoặc dùng `/register`) trước rồi bấm lại nút nhé.',
+          ephemeral: true,
+        });
+      }
+
+      if (!isAdmin) {
+        const usedToday = getDailyUsed(interaction.user.id);
+        if (usedToday >= DAILY_LINK_LIMIT) {
+          return interaction.reply({
+            content: `⛔ Bạn đã dùng hết **${DAILY_LINK_LIMIT}/${DAILY_LINK_LIMIT} lượt duyệt link hôm nay**. Vui lòng quay lại vào ngày mai nhé!`,
+            ephemeral: true,
+          });
+        }
+      }
+
+      await interaction.deferReply({ ephemeral: true });
+
+      try {
+        await drive.permissions.create({
+          fileId,
+          requestBody: { type: 'user', role: 'reader', emailAddress: email },
+          sendNotificationEmail: true,
+        });
+
+        const prevCount = userApprovedCount.get(interaction.user.id) || 0;
+        userApprovedCount.set(interaction.user.id, prevCount + 1);
+        if (!isAdmin) addDailyUsed(interaction.user.id, 1);
+
+        if (process.env.LOG_VIP_CHANNEL_ID) {
+          const logCh = interaction.guild.channels.cache.get(process.env.LOG_VIP_CHANNEL_ID);
+          if (logCh) {
+            const logEmbed = new EmbedBuilder()
+              .setColor('#2ecc71')
+              .setTitle('🧾 LOG APPROVE LINK (#COMP)')
+              .addFields(
+                { name: 'Khách', value: `${interaction.user} (${interaction.user.id})`, inline: true },
+                { name: 'Email', value: `\`${email}\``, inline: true },
+                { name: 'Hôm nay', value: `${isAdmin ? 'Admin' : `${getDailyUsed(interaction.user.id)}/${DAILY_LINK_LIMIT}`}`, inline: true },
+                { name: 'Link ID', value: `\`${fileId}\`` }
+              )
+              .setTimestamp();
+            await logCh.send({ embeds: [logEmbed] }).catch(() => {});
+          }
+        }
+
+        const limitInfo = isAdmin ? '' : ` (Hôm nay: **${getDailyUsed(interaction.user.id)}/${DAILY_LINK_LIMIT}** link)`;
+        return interaction.editReply(`✅ **Đã duyệt link thành công** cho email \`${email}\`${limitInfo}!`);
+      } catch (err) {
+        return interaction.editReply(`❌ Lỗi duyệt link \`${fileId}\`: ${err.message}`);
+      }
+    }
+
     if (interaction.customId === 'open_ticket_btn') {
       await interaction.deferReply({ ephemeral: true });
 
@@ -747,6 +835,36 @@ client.on(Events.InteractionCreate, async (interaction) => {
   const { commandName } = interaction;
 
   try {
+    // /access-post (Admin đăng bài duyệt link đẹp kèm poster & nút Approve Link)
+    if (commandName === 'access-post') {
+      const rawLink = interaction.options.getString('link').trim();
+      const attachment = interaction.options.getAttachment('image');
+      const customItem = interaction.options.getString('item');
+      const customDuration = interaction.options.getString('duration');
+      const customSize = interaction.options.getString('size');
+      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
+
+      await interaction.deferReply({ ephemeral: true });
+      const fileId = extractDriveFileId(rawLink);
+      const meta = await fetchDriveFileMeta(fileId);
+
+      const payload = buildAccessRequestMessage({
+        uploader: interaction.user,
+        itemName: customItem || meta.name,
+        link: rawLink,
+        duration: customDuration || meta.duration,
+        size: customSize || meta.size,
+        fileId,
+      });
+
+      if (attachment) {
+        payload.files = [{ attachment: attachment.url, name: attachment.name || 'poster.png' }];
+      }
+
+      await targetChannel.send(payload);
+      return interaction.editReply(`✅ Đã đăng bài **DRIVE ACCESS REQUEST** vào ${targetChannel}.`);
+    }
+
     // /welcome
     if (commandName === 'welcome') {
       const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
@@ -1151,7 +1269,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       return;
     }
 
-    // /register (công khai xác nhận email để ai cũng thấy)
+    // /register
     if (commandName === 'register') {
       const email = interaction.options.getString('email').trim();
       if (!email.includes('@')) return interaction.reply({ content: 'Email không hợp lệ!', ephemeral: true });
@@ -1221,7 +1339,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return interaction.reply({ content: 'Vui lòng nhập ít nhất 1 link Drive!', ephemeral: true });
       }
 
-      // Kiểm tra giới hạn 3 link/ngày cho khách (Admin không giới hạn)
       if (!isAdmin) {
         const usedToday = getDailyUsed(targetMember.id);
         const remaining = DAILY_LINK_LIMIT - usedToday;
